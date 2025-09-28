@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WeEditor - 精简版（内置3主题 + 七牛上传）</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif; background:#f5f6f7; height:100vh; display:flex; flex-direction:column; }
+        .header { background:#fff; border-bottom:1px solid #e8eaed; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; position:relative; z-index:3; }
+        .logo { font-weight:600; color:#1f2328; font-size:16px; }
+        .controls { display:flex; gap:8px; align-items:center; }
+        .btn { padding:6px 12px; border:1px solid #d0d7de; background:#fff; border-radius:6px; cursor:pointer; font-size:12px; }
+        .btn.primary { background:#07c160; color:#fff; border-color:#07c160; }
+        .btn:disabled { opacity:.5; cursor:not-allowed; }
+        .main { flex:1; display:flex; min-height:0; }
+        .left, .right { flex:1; display:flex; flex-direction:column; background:#fff; }
+        .left { border-right:1px solid #e8eaed; }
+        .panel-title { padding:10px 12px; border-bottom:1px solid #e8eaed; font-size:13px; color:#666; }
+        #editor { flex:1; border:0; outline:0; padding:12px; font-family:'Monaco','Menlo','Ubuntu Mono',monospace; font-size:14px; line-height:1.7; resize:none; }
+        .preview { flex:1; overflow:auto; padding:12px; }
+        .theme-tips { font-size:12px; color:#999; }
+
+        /* 仅用于预览面板的基础 Markdown 渲染（非复制） */
+        .preview h1{font-size:24px;margin:16px 0;font-weight:700}
+        .preview h2{font-size:20px;margin:14px 0;font-weight:700}
+        .preview h3{font-size:18px;margin:12px 0;font-weight:700}
+        .preview h4{font-size:16px;margin:10px 0;font-weight:700}
+        .preview h5{font-size:15px;margin:8px 0;font-weight:700}
+        .preview p{margin:10px 0}
+        .preview ul,.preview ol{margin:10px 0 10px 24px}
+        .preview li{margin:6px 0}
+        .preview code{background:#f6f8fa;border-radius:4px;padding:2px 6px;font-family:'Monaco','Menlo','Ubuntu Mono',monospace;font-size:85%}
+        .preview pre{background:#0d1117;color:#c9d1d9;border-radius:6px;overflow:auto;padding:14px}
+        .preview pre code{background:transparent;color:inherit;padding:0}
+        .preview blockquote{padding:10px 12px;background:#f8f9fa;border-left:4px solid #07c160;color:#666}
+        .preview img{max-width:100%;border-radius:6px;display:block;margin:12px auto}
+
+        .toast { position:fixed; top:16px; right:16px; background:#07c160; color:#fff; padding:10px 14px; border-radius:6px; opacity:0; transform:translateY(-8px); transition:.25s; font-size:12px; }
+        .toast.show { opacity:1; transform:translateY(0); }
+
+        /* 主题按钮小样式 */
+        .theme-group { display:flex; gap:6px; }
+        .theme-btn { padding:6px 10px; font-size:12px; border:1px solid #d0d7de; background:#fff; border-radius:6px; cursor:pointer; }
+        .theme-btn.active { background:#1f6feb; color:#fff; border-color:#1f6feb; }
+
+        /* 弹窗：七牛配置 */
+        .modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); align-items:center; justify-content:center; z-index:10; }
+        .modal .box { width:92%; max-width:460px; background:#fff; border-radius:10px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.2) }
+        .modal .title { font-size:16px; font-weight:600; margin-bottom:8px; }
+        .field { margin:10px 0; }
+        .field label { font-size:12px; color:#666; display:block; margin-bottom:6px; }
+        .field input, .field select { width:100%; padding:8px 10px; border:1px solid #d0d7de; border-radius:6px; font-size:13px; }
+        .modal .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
+    </style>
+</head>
+<body>
+        <div class="header">
+        <div class="logo">WeEditor 精简版</div>
+            <div class="controls">
+            <div class="theme-group">
+                <button class="theme-btn" id="t1">主题一（紫色梦幻）</button>
+                <button class="theme-btn" id="t2">主题二（珊瑚红）</button>
+                <button class="theme-btn" id="t3">主题三（金色系）</button>
+                </div>
+            <button class="btn" id="btnQiniu">七牛配置</button>
+            <button class="btn primary" id="btnCopy" title="点击复制富文本，Shift+点击复制Markdown">复制</button>
+            </div>
+        </div>
+    <div class="main">
+        <div class="left">
+            <div class="panel-title">Markdown 输入</div>
+            <textarea id="editor" placeholder="输入 Markdown..."></textarea>
+            </div>
+        <div class="right">
+            <div class="panel-title">预览 <span class="theme-tips">（仅为预览，复制时使用内联样式模板）</span></div>
+            <div class="preview" id="preview"></div>
+        </div>
+    </div>
+
+    <div class="modal" id="qiniuModal">
+        <div class="box">
+            <div class="title">七牛云配置</div>
+            <div class="field"><label>Access Key</label><input id="qiniuAccessKey" type="text" placeholder="AK"></div>
+            <div class="field"><label>Secret Key（演示用，生产不要放前端）</label><input id="qiniuSecretKey" type="password" placeholder="SK"></div>
+            <div class="field"><label>Bucket</label><input id="qiniuBucket" type="text" placeholder="空间名"></div>
+            <div class="field"><label>空间域名（含协议）</label><input id="qiniuDomain" type="text" placeholder="https://xxx.xxx.com"></div>
+            <div class="field"><label>区域</label><select id="qiniuRegion"><option value="auto">auto</option><option value="z0">z0</option><option value="z1">z1</option><option value="z2">z2</option><option value="na0">na0</option><option value="as0">as0</option></select></div>
+            <div class="actions">
+                <button class="btn" id="qiniuCancel">取消</button>
+                <button class="btn primary" id="qiniuSave">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/qiniu-js@3/dist/qiniu.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" referrerpolicy="no-referrer"></script>
+    <script>
+        // 状态
+        let activeTheme = 't1'; // t1: 紫色梦幻; t2: 珊瑚红
+        let qiniuConfig = { accessKey:'', secretKey:'', bucket:'', domain:'', region:'auto' };
+
+        // 文本示例（自动填充）
+        const demoMd = `# 这是深色主题测试
+
+## 二级标题
+
+### 三级标题
+
+#### 四级标题
+
+##### 五级标题
+
+这是一个段落，应该显示为浅色文字在深色背景上。
+
+**粗体文本** 和 *斜体文本*
+
+> 这是引用块，应该有主题色的左边框
+
+\`行内代码\` 应该有深色背景
+
+[链接文本](http://example.com) 应该是主题的强调色
+
+\`\`\`python
+print("我是代码块")
+\`\`\`
+
+![我是图片效果](https://files.mdnice.com/user/115106/1456ac68-a20f-44e5-b186-b7001b96538a.png)
+
+- 列表1
+- 列表2
+- 列表3
+`;
+
+        // 基础工具
+        function showToast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>t.classList.remove('show'),1800) }
+        function sanitizeUrl(u){ if(!u) return ''; let x=u.trim(); if((x.startsWith('"')&&x.endsWith('"'))||(x.startsWith("'")&&x.endsWith("'"))){ x=x.slice(1,-1) } return x.replace(/ /g,'%20').replace(/\(/g,'%28').replace(/\)/g,'%29') }
+
+        // 极简 Markdown 转 HTML（与预览一致）
+        function mdToHtml(text){ if(!text) return ''; let h = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            h=h.replace(/^###### (.*)$/gim,'<h6>$1</h6>')
+                .replace(/^##### (.*)$/gim,'<h5>$1</h5>')
+                .replace(/^#### (.*)$/gim,'<h4>$1</h4>')
+                .replace(/^### (.*)$/gim,'<h3>$1</h3>')
+                .replace(/^## (.*)$/gim,'<h2>$1</h2>')
+                .replace(/^# (.*)$/gim,'<h1>$1</h1>');
+            // 提前提取代码块占位，避免列表/引用等影响代码内容
+            const codeBlocks=[];
+            h=h.replace(/```([\s\S]*?)```/g,function(_m,code){ const idx=codeBlocks.length; codeBlocks.push('<pre><code>'+code+'</code></pre>'); return '[[[CODEBLOCK_'+idx+']]]' });
+
+            h=h.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>')
+                .replace(/\*(.*?)\*/g,'<em>$1</em>');
+            // 行内代码
+            h=h.replace(/`(.*?)`/g,'<code>$1</code>');
+            h=h.replace(/!\[([^\]]*)\]\(([^\n]+)\)/g,(m,a,u)=>`<img src="${sanitizeUrl(u)}" alt="${a}">`);
+            h=h.replace(/\[([^\]]+)\]\(([^\n]+)\)/g,(m,t,u)=>`<a href="${sanitizeUrl(u)}" target="_blank">${t}</a>`);
+            h=h.replace(/^> (.*)$/gim,'<blockquote>$1</blockquote>');
+            h=h.replace(/^---$/gim,'<hr>');
+            // 列表：区分 UL / OL，并成组包裹
+            h=h.replace(/^\* (.*)$/gim,'<li data-ul="1">$1</li>')
+                .replace(/^- (.*)$/gim,'<li data-ul="1">$1</li>')
+                .replace(/^\d+\. (.*)$/gim,'<li data-ol="1">$1</li>');
+            // 处理列表包裹：连续的同类型列表项会被包裹在一起
+            // 先处理有序列表
+            h=h.replace(/((?:<li data-ol=\"1\">.*?<\/li>\s*)+)/g,'<ol>$1</ol>');
+            // 再处理无序列表  
+            h=h.replace(/((?:<li data-ul=\"1\">.*?<\/li>\s*)+)/g,'<ul>$1</ul>');
+            // 清理列表标签间的空白，确保列表项紧凑排列
+            h=h.replace(/(<[ou]l>)\s+/g,'$1');
+            h=h.replace(/\s+(<\/[ou]l>)/g,'$1');
+            h=h.replace(/(<\/li>)\s+(<li)/g,'$1$2');
+            // 去掉标记属性
+            h=h.replace(/\sdata-ol="1"/g,'').replace(/\sdata-ul="1"/g,'');
+            
+            // 先清理多余的空白行，避免产生不必要的段落
+            h = h.replace(/\n\s*\n/g, '\n');
+            
+            // 段落：仅包裹非空且非块级行，避免多余空白段落，排除列表内容
+            const lines = h.split('\n');
+            const processed = [];
+            for(let i = 0; i < lines.length; i++){
+                const line = lines[i].trim();
+                if(!line) continue; // 跳过空行
+                // 检查是否为块级元素
+                if(/^<(h[1-6]|[ou]l|li|blockquote|pre|img|hr|\[\[\[CODEBLOCK_)/.test(line)){
+                    processed.push(line);
+                } else {
+                    // 普通文本包装为段落
+                    processed.push('<p>' + line + '</p>');
+                }
+            }
+            h = processed.join('');
+            
+            // 还原代码块
+            // 替换代码块标记为实际代码块
+            h=h.replace(/\[\[\[CODEBLOCK_(\d+)\]\]\]/g, function(_m, i){ return codeBlocks[Number(i)] || '' });
+            
+            // 清理代码块前后的空段落（解决复制后代码块前后有空行的问题）
+            h = h.replace(/<p>\s*<\/p>\s*<pre>/g, '<pre>');
+            h = h.replace(/<\/pre>\s*<p>\s*<\/p>/g, '</pre>');
+            return h;
+        }
+
+        // 预览渲染
+        function render(){ const md=document.getElementById('editor').value; const inner=mdToHtml(md); const themed=buildCopyHtml(activeTheme, inner); document.getElementById('preview').innerHTML=themed }
+
+        // 复制：三种主题对应三套完全内联的 HTML 结果
+        function buildCopyHtml(themeKey, innerHtml){ 
+            if(themeKey==='t1'){ return buildTheme1(innerHtml) } 
+            if(themeKey==='t2'){ return buildTheme2(innerHtml) }
+            if(themeKey==='t3'){ return buildTheme3(innerHtml) }
+            return buildTheme1(innerHtml) 
+        }
+
+        // 极简高亮：为示例匹配注释与字符串并加上期望样式与换行<br>
+        function highlightCodeForCopy(raw){
+            if(!raw) return '';
+            function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+            function spacesToNbsp(prefix){ return prefix.replace(/\t/g,'    ').replace(/ /g,'&nbsp;') }
+            const lines = raw.replace(/\r\n?/g,'\n').split('\n');
+            const out = lines.map(line => {
+                let escaped = escapeHtml(line);
+                // 处理行首缩进
+                const m = /^([\t ]*)(.*)$/.exec(escaped);
+                const indent = m ? spacesToNbsp(m[1]) : '';
+                let content = m ? m[2] : escaped;
+                const trimmed = content.replace(/^\s+/, '');
+                // 整行注释（以 # 开头）
+                if(/^#/.test(trimmed)){
+                    // 将 "# " 转成 "#&nbsp;"
+                    content = content.replace(/^#\s?/, '#&nbsp;');
+                    return indent + '<span class="hljs-comment" style="color: #5c6370; font-style: italic; line-height: 26px;">' + content + '</span><br>';
+                }
+                // 字符串（双引号）
+                content = content.replace(/"([^"\\]|\\.)*"/g, function(m){
+                    return '<span class="hljs-string" style="color: #98c379; line-height: 26px;">' + m + '</span>';
+                });
+                return indent + content + '<br>';
+            });
+            return out.join('');
+        }
+
+        // 主题一：紫色梦幻（匹配用户给出的精确结构与样式）
+        function buildTheme1(innerHtml){ try{ const doc=document.implementation.createHTMLDocument('copy'); const section=doc.createElement('section'); section.id='nice'; section.setAttribute('data-tool','mdnice编辑器'); section.setAttribute('data-website','https://www.mdnice.com'); section.setAttribute('style','margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 10px; padding-right: 10px; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: linear-gradient(90deg, rgba(50, 0, 0, 0.05) 0%, rgba(0, 0, 0, 0) 6.76%), linear-gradient(360deg, rgba(50, 0, 0, 0.05) 0%, rgba(249, 247, 252, 0) 9.46%); background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: repeat, repeat; background-size: 20px 20px, 20px 20px; width: auto; font-family: Optima, \"Microsoft YaHei\", PingFangSC-regular, serif; font-size: 16px; color: rgb(0, 0, 0); line-height: 1.5em; word-spacing: 0em; letter-spacing: 0em; word-break: break-word; overflow-wrap: break-word; text-align: left;'); const container=doc.createElement('div'); container.innerHTML=innerHtml;
+            function wrapH(node, level){ const txt=node.textContent||''; node.textContent=''; node.setAttribute('data-tool','mdnice编辑器'); const disp=level===3?'flex':'block'; node.setAttribute('style',`margin-top: 30px; margin-bottom: 15px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; display: ${disp};${level===3?' justify-content: center;':''}`); const pre=doc.createElement('span'); pre.className='prefix'; pre.setAttribute('style','display: none;'); const content=doc.createElement('span'); content.className='content'; const suf=doc.createElement('span'); suf.className='suffix'; suf.setAttribute('style','display: none;'); if(level===1) content.setAttribute('style','font-size: 24px; color: rgb(89, 89, 89); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===2) content.setAttribute('style','font-size: 18px; color: rgb(89, 89, 89); line-height: 1.8em; letter-spacing: 0em; padding-top: 0px; padding-bottom: 0px; padding-left: 10px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: solid; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 5px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgb(0, 0, 0); border-left-color: rgb(222, 198, 251); border-right-color: rgb(0, 0, 0); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; align-items: unset; background-attachment: scroll; background-clip: border-box; background-color: unset; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; box-shadow: none; display: block; font-weight: bold; flex-direction: unset; float: unset; height: auto; justify-content: unset; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; overflow-x: unset; overflow-y: unset; position: relative; text-align: left; text-indent: 0em; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;'); if(level===3) content.setAttribute('style','font-size: 17px; color: rgb(89, 89, 89); border-bottom-color: rgb(222, 198, 251); line-height: 1.5em; letter-spacing: 0em; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; align-items: unset; background-attachment: scroll; background-clip: border-box; background-color: transparent; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; border-top-style: none; border-bottom-style: solid; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 2px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-left-color: rgb(0, 0, 0); border-right-color: rgb(0, 0, 0); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; box-shadow: none; display: inline; font-weight: bold; flex-direction: unset; float: unset; height: auto; justify-content: unset; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; overflow-x: unset; overflow-y: unset; position: relative; text-align: left; text-indent: 0em; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;'); if(level===4) content.setAttribute('style','font-size: 18px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===5) content.setAttribute('style','font-size: 16px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===6) content.setAttribute('style','font-size: 14px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); content.textContent=txt; node.appendChild(pre); node.appendChild(content); node.appendChild(suf); }
+            container.querySelectorAll('p').forEach(p=>p.setAttribute('data-tool','mdnice编辑器'));
+            for(let i=1;i<=6;i++){ container.querySelectorAll('h'+i).forEach(h=>wrapH(h,i)) }
+            container.querySelectorAll('p').forEach(p=>p.setAttribute('style','color: rgb(89, 89, 89); font-size: 15px; line-height: 2.1em; letter-spacing: 0.04em; text-align: left; text-indent: 0em; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 8px; padding-bottom: 8px; padding-left: 0px; padding-right: 0px;'));
+            container.querySelectorAll('strong').forEach(s=>s.setAttribute('style','color: rgb(145, 109, 213); font-weight: bold; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;'));
+            container.querySelectorAll('em').forEach(e=>e.setAttribute('style','color: rgb(89, 89, 89); font-style: italic; background-attachment: scroll; background-clip: border-box; background-color: rgb(246, 238, 255); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;'));
+            container.querySelectorAll('a').forEach(a=>a.setAttribute('style','color: rgb(145, 109, 213); font-weight: bold; border-top-style: none; border-bottom-style: solid; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(30, 107, 184); border-bottom-color: rgb(145, 109, 213); border-left-color: rgb(30, 107, 184); border-right-color: rgb(30, 107, 184); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; text-decoration-line: none; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; overflow-wrap: break-word;'));
+            container.querySelectorAll('hr').forEach(hr=>hr.setAttribute('data-tool','mdnice编辑器'));
+            container.querySelectorAll('hr').forEach(hr=>hr.setAttribute('style','margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: solid; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 2px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgb(217, 184, 250); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: 1px;'));
+            container.querySelectorAll('blockquote').forEach(bq=>{ bq.className='custom-blockquote multiquote-1'; bq.setAttribute('data-tool','mdnice编辑器'); bq.setAttribute('style','margin-top: 20px; margin-bottom: 20px; margin-left: 0px; margin-right: 0px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 10px; border-top-style: solid; border-bottom-style: solid; border-left-style: solid; border-right-style: solid; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgba(222, 198, 251, 0.4); border-bottom-color: rgba(222, 198, 251, 0.4); border-left-color: rgba(222, 198, 251, 0.4); border-right-color: rgba(222, 198, 251, 0.4); border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; background-attachment: scroll; background-clip: border-box; background-color: rgb(246, 238, 255); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; box-shadow: rgba(0, 0, 0, 0) 0px 0px 0px 0px; display: block; overflow-x: auto; overflow-y: auto;'); const span=doc.createElement('span'); span.textContent='❝'; span.setAttribute('style','display: block; color: rgb(222, 198, 251); font-size: 28px; line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold;'); bq.insertBefore(span,bq.firstChild); bq.querySelectorAll('p').forEach(p=>p.setAttribute('style','text-indent: 0em; padding-top: 8px; padding-bottom: 8px; padding-left: 0px; padding-right: 0px; color: rgb(0, 0, 0); font-size: 14px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px;')); });
+            container.querySelectorAll('code').forEach(c=>{ if(c.parentElement&&c.parentElement.tagName.toLowerCase()==='pre') return; c.setAttribute('style','color: rgb(145, 109, 213); font-size: 14px; line-height: 1.8em; letter-spacing: 0em; background-attachment: scroll; background-clip: border-box; background-color: rgba(27, 31, 35, 0.05); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 2px; margin-right: 2px; padding-top: 2px; padding-bottom: 2px; padding-left: 4px; padding-right: 4px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; overflow-wrap: break-word; font-family: \"Operator Mono\", Consolas, Monaco, Menlo, monospace; word-break: break-all;'); });
+            container.querySelectorAll('pre').forEach(pre=>{ const code=pre.querySelector('code'); const p=doc.createElement('pre'); p.className='custom'; p.setAttribute('data-tool','mdnice编辑器'); p.setAttribute('style','border-radius: 5px; box-shadow: rgba(0, 0, 0, 0.55) 0px 2px 10px; text-align: left; margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px;'); const top=doc.createElement('span'); top.setAttribute('style','display: block; background: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); height: 30px; width: 100%; background-size: 40px; background-repeat: no-repeat; background-color: #282c34; margin-bottom: -7px; border-radius: 5px; background-position: 10px 10px;'); const newCode=doc.createElement('code'); newCode.className='hljs'; newCode.setAttribute('style','overflow-x: auto; padding: 16px; color: #abb2bf; padding-top: 15px; background: #282c34; border-radius: 5px; display: -webkit-box; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px;'); const raw = code ? code.textContent : (pre.textContent||''); newCode.innerHTML = highlightCodeForCopy(raw); p.appendChild(top); p.appendChild(newCode); pre.replaceWith(p); });
+            container.querySelectorAll('img').forEach(img=>{ img.setAttribute('style','display: block; margin-top: 0px; margin-right: auto; margin-bottom: 0px; margin-left: auto; max-width: 100%; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-right-radius: 8px; border-bottom-left-radius: 8px; object-fit: fill; box-shadow: rgba(99, 88, 88, 0.21) 5px 5px 5px 5px;'); const fig=doc.createElement('figure'); fig.setAttribute('data-tool','mdnice编辑器'); fig.setAttribute('style','margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; display: flex; flex-direction: column; justify-content: center; align-items: center;'); const capText=img.getAttribute('alt')||''; const cap=doc.createElement('figcaption'); cap.textContent=capText; cap.setAttribute('style','color: rgb(136, 136, 136); font-size: 13px; line-height: 1.5em; letter-spacing: 0em; text-align: center; font-weight: normal; margin-top: 10px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px;'); img.parentElement?img.parentElement.replaceChild(fig,img):null; fig.appendChild(img); if(capText) fig.appendChild(cap); });
+            container.querySelectorAll('ul').forEach(list=>{ list.setAttribute('data-tool','mdnice编辑器'); list.setAttribute('style','list-style-type: circle; margin-top: 8px; margin-bottom: 8px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 25px; padding-right: 0px; color: rgb(0, 0, 0);');
+                // 合并空 li：去除内容为空的 li，避免出现单独破折行
+                Array.from(list.querySelectorAll('li')).forEach(li=>{ const pure = (li.textContent||'').replace(/\s+/g,'').trim(); if(!pure){ li.remove(); } });
+                list.querySelectorAll('li').forEach(li=>{ const s=doc.createElement('section'); s.setAttribute('style','margin-top: 5px; margin-bottom: 5px; color: rgb(89, 89, 89); font-size: 15px; line-height: 2.1em; letter-spacing: 0em; text-align: left; font-weight: normal;'); s.innerHTML=li.innerHTML; li.innerHTML=''; li.appendChild(s); }); });
+            container.querySelectorAll('ol').forEach(list=>{ list.setAttribute('data-tool','mdnice编辑器'); list.setAttribute('style','list-style-type: decimal; margin-top: 8px; margin-bottom: 8px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 25px; padding-right: 0px; color: rgb(0, 0, 0);'); list.querySelectorAll('li').forEach(li=>{ const s=doc.createElement('section'); s.setAttribute('style','margin-top: 5px; margin-bottom: 5px; color: rgb(89, 89, 89); font-size: 14px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal;'); s.innerHTML=li.innerHTML; li.innerHTML=''; li.appendChild(s); }); });
+            // 只添加非空白的节点，避免多余空白
+            Array.from(container.childNodes).forEach(n=>{
+                if(n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim())){
+                    section.appendChild(n);
+                }
+            }); 
+            
+            // 最终清理：移除所有空白文本节点
+            function removeEmptyTextNodes(node) {
+                const toRemove = [];
+                for (let i = 0; i < node.childNodes.length; i++) {
+                    const child = node.childNodes[i];
+                    if (child.nodeType === 3 && !child.textContent.trim()) {
+                        toRemove.push(child);
+                    } else if (child.nodeType === 1) {
+                        removeEmptyTextNodes(child);
+                    }
+                }
+                toRemove.forEach(node => node.parentNode.removeChild(node));
+            }
+            removeEmptyTextNodes(section);
+            console.log(section.outerHTML)
+            return section.outerHTML; }catch(e){ return '' } }
+
+        // 主题二：珊瑚红（匹配用户给出的精确结构与样式）
+        function buildTheme2(innerHtml){ try{ const doc=document.implementation.createHTMLDocument('copy'); const section=doc.createElement('section'); section.id='nice'; section.setAttribute('data-tool','mdnice编辑器'); section.setAttribute('data-website','https://www.mdnice.com'); section.setAttribute('style','margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 10px; padding-right: 10px; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; font-family: Optima, \"Microsoft YaHei\", PingFangSC-regular, serif; font-size: 16px; color: rgb(0, 0, 0); line-height: 1.5em; word-spacing: 0em; letter-spacing: 0em; word-break: break-word; overflow-wrap: break-word; text-align: left;'); const container=doc.createElement('div'); container.innerHTML=innerHtml;
+            function wrapH(node, level){ const txt=node.textContent||''; node.textContent=''; node.setAttribute('data-tool','mdnice编辑器'); node.setAttribute('style','margin-top: 30px; margin-bottom: 15px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; display: block;'); const pre=doc.createElement('span'); pre.className='prefix'; pre.setAttribute('style','display: none;'); const content=doc.createElement('span'); content.className='content'; const suf=doc.createElement('span'); suf.className='suffix'; suf.setAttribute('style','display: none;'); if(level===1) content.setAttribute('style','font-size: 24px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===2) { node.setAttribute('style','border-bottom-color: rgb(239, 112, 96); margin-top: 30px; margin-bottom: 15px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; align-items: unset; background-attachment: scroll; background-clip: border-box; background-color: unset; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; border-top-style: none; border-bottom-style: solid; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 2px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-left-color: rgb(0, 0, 0); border-right-color: rgb(0, 0, 0); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; box-shadow: none; display: flex; flex-direction: unset; float: unset; height: auto; justify-content: unset; line-height: 1.1em; overflow-x: unset; overflow-y: unset; position: relative; text-align: left; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;'); content.setAttribute('style','font-size: 22px; color: rgb(255, 255, 255); background-color: rgb(239, 112, 96); line-height: 1.5em; letter-spacing: 0em; align-items: unset; background-attachment: scroll; background-clip: border-box; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgb(0, 0, 0); border-left-color: rgb(0, 0, 0); border-right-color: rgb(0, 0, 0); border-top-left-radius: 3px; border-top-right-radius: 3px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; box-shadow: none; display: inline-block; font-weight: bold; flex-direction: unset; float: unset; height: auto; justify-content: unset; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 5px; overflow-x: unset; overflow-y: unset; padding-top: 3px; padding-bottom: 1px; padding-left: 10px; padding-right: 10px; position: relative; text-align: left; text-indent: 0em; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;'); const tail=doc.createElement('span'); tail.setAttribute('style','border-bottom-color: rgb(239, 235, 233); align-items: unset; background-attachment: scroll; background-clip: border-box; background-color: unset; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; border-top-style: none; border-bottom-style: solid; border-left-style: none; border-right-style: solid; border-top-width: 1px; border-bottom-width: 36px; border-left-width: 1px; border-right-width: 20px; border-top-color: rgb(0, 0, 0); border-left-color: rgb(0, 0, 0); border-right-color: transparent; border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; box-shadow: none; color: rgb(0, 0, 0); display: inline-block; font-size: 16px; font-weight: bold; flex-direction: unset; float: unset; height: auto; justify-content: unset; letter-spacing: 0px; line-height: 1.1em; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; overflow-x: unset; overflow-y: unset; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; position: relative; text-align: left; text-indent: 0em; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;'); node.appendChild(pre); content.textContent=txt; node.appendChild(content); node.appendChild(suf); node.appendChild(tail); return; }
+            if(level===3) content.setAttribute('style','font-size: 20px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===4) content.setAttribute('style','font-size: 18px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===5) content.setAttribute('style','font-size: 16px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); content.textContent=txt; node.appendChild(pre); node.appendChild(content); node.appendChild(suf); }
+            for(let i=1;i<=5;i++){ container.querySelectorAll('h'+i).forEach(h=>wrapH(h,i)) }
+            container.querySelectorAll('p').forEach(p=>p.setAttribute('data-tool','mdnice编辑器'));
+            container.querySelectorAll('p').forEach(p=>p.setAttribute('style','color: rgb(0, 0, 0); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; text-indent: 0em; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 8px; padding-bottom: 8px; padding-left: 0px; padding-right: 0px;'));
+            container.querySelectorAll('strong').forEach(s=>s.setAttribute('style','color: rgb(0, 0, 0); font-weight: bold; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;'));
+            container.querySelectorAll('em').forEach(e=>e.setAttribute('style','color: rgb(0, 0, 0); font-style: italic; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;'));
+            container.querySelectorAll('a').forEach(a=>a.setAttribute('style','color: rgb(239, 112, 96); font-weight: bold; border-top-style: none; border-bottom-style: solid; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(30, 107, 184); border-bottom-color: rgb(239, 112, 96); border-left-color: rgb(30, 107, 184); border-right-color: rgb(30, 107, 184); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; text-decoration-line: none; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; overflow-wrap: break-word;'));
+            container.querySelectorAll('hr').forEach(hr=>hr.setAttribute('data-tool','mdnice编辑器'));
+            container.querySelectorAll('hr').forEach(hr=>hr.setAttribute('style','margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: solid; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: 1px;'));
+            container.querySelectorAll('pre').forEach(pre=>{ const code=pre.querySelector('code'); const p=doc.createElement('pre'); p.className='custom'; p.setAttribute('data-tool','mdnice编辑器'); p.setAttribute('style','border-radius: 5px; box-shadow: rgba(0, 0, 0, 0.55) 0px 2px 10px; text-align: left; margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px;'); const top=doc.createElement('span'); top.setAttribute('style','display: block; background: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); height: 30px; width: 100%; background-size: 40px; background-repeat: no-repeat; background-color: #282c34; margin-bottom: -7px; border-radius: 5px; background-position: 10px 10px;'); const newCode=doc.createElement('code'); newCode.className='hljs'; newCode.setAttribute('style','overflow-x: auto; padding: 16px; color: #abb2bf; padding-top: 15px; background: #282c34; border-radius: 5px; display: -webkit-box; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px;'); const raw = code ? code.textContent : (pre.textContent||''); newCode.innerHTML = highlightCodeForCopy(raw); p.appendChild(top); p.appendChild(newCode); pre.replaceWith(p); });
+            container.querySelectorAll('img').forEach(img=>{ img.setAttribute('style','display: block; margin-top: 0px; margin-right: auto; margin-bottom: 0px; margin-left: auto; max-width: 100%; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; object-fit: fill; box-shadow: rgba(0, 0, 0, 0) 0px 0px 0px 0px;'); const fig=doc.createElement('figure'); fig.setAttribute('data-tool','mdnice编辑器'); fig.setAttribute('style','margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; display: flex; flex-direction: column; justify-content: center; align-items: center;'); const capText=img.getAttribute('alt')||''; const cap=doc.createElement('figcaption'); cap.textContent=capText; cap.setAttribute('style','color: rgb(136, 136, 136); font-size: 14px; line-height: 1.5em; letter-spacing: 0em; text-align: center; font-weight: normal; margin-top: 5px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px;'); img.parentElement?img.parentElement.replaceChild(fig,img):null; fig.appendChild(img); if(capText) fig.appendChild(cap); });
+            container.querySelectorAll('code').forEach(c=>{ if(c.parentElement&&c.parentElement.tagName.toLowerCase()==='pre') return; c.setAttribute('style','color: rgb(239, 112, 96); font-size: 14px; line-height: 1.8em; letter-spacing: 0em; background-attachment: scroll; background-clip: border-box; background-color: transparent; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); overflow-wrap: break-word; padding-top: 2px; padding-right: 4px; padding-bottom: 2px; padding-left: 4px; border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; margin-top: 0px; margin-right: 2px; margin-bottom: 0px; margin-left: 2px; font-family: \"Operator Mono\", Consolas, Monaco, Menlo, monospace; word-break: break-all;'); });
+            container.querySelectorAll('blockquote').forEach(bq=>{ bq.className='custom-blockquote multiquote-1'; bq.setAttribute('data-tool','mdnice编辑器'); bq.setAttribute('style','margin-top: 20px; margin-bottom: 20px; margin-left: 0px; margin-right: 0px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 10px; border-top-style: none; border-bottom-style: none; border-left-style: solid; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgb(239, 112, 96); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; background-attachment: scroll; background-clip: border-box; background-color: rgb(255, 249, 249); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; box-shadow: rgba(0, 0, 0, 0) 0px 0px 0px 0px; display: block; overflow-x: auto; overflow-y: auto;'); });
+            container.querySelectorAll('ul').forEach(list=>{ list.setAttribute('data-tool','mdnice编辑器'); list.setAttribute('style','list-style-type: disc; margin-top: 8px; margin-bottom: 8px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 25px; padding-right: 0px; color: rgb(0, 0, 0);');
+                Array.from(list.querySelectorAll('li')).forEach(li=>{ const pure = (li.textContent||'').replace(/\s+/g,'').trim(); if(!pure){ li.remove(); } });
+                list.querySelectorAll('li').forEach(li=>{ const s=doc.createElement('section'); s.setAttribute('style','margin-top: 5px; margin-bottom: 5px; color: rgb(1, 1, 1); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal;'); s.innerHTML=li.innerHTML; li.innerHTML=''; li.appendChild(s); }); });
+            container.querySelectorAll('ol').forEach(list=>{ list.setAttribute('data-tool','mdnice编辑器'); list.setAttribute('style','list-style-type: decimal; margin-top: 8px; margin-bottom: 8px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 25px; padding-right: 0px; color: rgb(0, 0, 0);'); list.querySelectorAll('li').forEach(li=>{ const s=doc.createElement('section'); s.setAttribute('style','margin-top: 5px; margin-bottom: 5px; color: rgb(1, 1, 1); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal;'); s.innerHTML=li.innerHTML; li.innerHTML=''; li.appendChild(s); }); });
+            // 只添加非空白的节点，避免多余空白
+            Array.from(container.childNodes).forEach(n=>{
+                if(n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim())){
+                    section.appendChild(n);
+                }
+            }); 
+            
+            // 最终清理：移除所有空白文本节点
+            function removeEmptyTextNodes(node) {
+                const toRemove = [];
+                for (let i = 0; i < node.childNodes.length; i++) {
+                    const child = node.childNodes[i];
+                    if (child.nodeType === 3 && !child.textContent.trim()) {
+                        toRemove.push(child);
+                    } else if (child.nodeType === 1) {
+                        removeEmptyTextNodes(child);
+                    }
+                }
+                toRemove.forEach(node => node.parentNode.removeChild(node));
+            }
+            removeEmptyTextNodes(section);
+            
+            return section.outerHTML; }catch(e){ return '' } }
+
+        // 主题三：金色系（基于用户提供的样式）
+        function buildTheme3(innerHtml){ try{ const doc=document.implementation.createHTMLDocument('copy'); const section=doc.createElement('section'); section.id='nice'; section.setAttribute('data-tool','mdnice编辑器'); section.setAttribute('data-website','https://www.mdnice.com'); section.setAttribute('style','margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 10px; padding-right: 10px; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; font-family: Optima, \"Microsoft YaHei\", PingFangSC-regular, serif; font-size: 16px; color: rgb(0, 0, 0); line-height: 1.5em; word-spacing: 0em; letter-spacing: 0em; word-break: break-word; overflow-wrap: break-word; text-align: left;'); const container=doc.createElement('div'); container.innerHTML=innerHtml;
+            function wrapH(node, level){ const txt=node.textContent||''; node.textContent=''; node.setAttribute('data-tool','mdnice编辑器'); const style=level===2?'margin-top: 30px; margin-bottom: 15px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; align-items: unset; background-attachment: scroll; background-clip: border-box; background-color: transparent; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgb(0, 0, 0); border-left-color: rgb(0, 0, 0); border-right-color: rgb(0, 0, 0); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; box-shadow: none; display: block; flex-direction: unset; float: unset; height: auto; justify-content: unset; line-height: 1.5em; overflow-x: unset; overflow-y: unset; position: relative; text-align: left; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;':'margin-top: 30px; margin-bottom: 15px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; display: block;'; node.setAttribute('style',style); const pre=doc.createElement('span'); pre.className='prefix'; pre.setAttribute('style','display: none;'); const content=doc.createElement('span'); content.className='content'; const suf=doc.createElement('span'); suf.className='suffix'; suf.setAttribute('style','display: none;'); if(level===1) content.setAttribute('style','font-size: 24px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===2) content.setAttribute('style','font-size: 22px; color: rgb(81, 81, 81); line-height: 1.5em; letter-spacing: 0em; background-attachment: scroll; background-clip: border-box; background-color: transparent; background-image: linear-gradient(0deg, rgb(255, 177, 27) 40%, transparent 40%); background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; align-items: unset; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgb(0, 0, 0); border-left-color: rgb(0, 0, 0); border-right-color: rgb(0, 0, 0); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; box-shadow: none; display: block; font-weight: bold; flex-direction: unset; float: unset; justify-content: unset; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; overflow-x: unset; overflow-y: unset; padding-top: 2px; padding-bottom: 2px; padding-left: 13px; padding-right: 13px; position: relative; text-align: left; text-indent: 0em; text-shadow: none; transform: none; -webkit-box-reflect: unset;'); if(level===3) content.setAttribute('style','font-size: 18px; color: rgb(34, 34, 34); line-height: 1.8em; letter-spacing: 0em; padding-top: 0px; padding-bottom: 0px; padding-left: 20px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: solid; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 3px; border-right-width: 1px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgb(0, 0, 0); border-left-color: rgb(255, 177, 27); border-right-color: rgb(0, 0, 0); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; align-items: unset; background-attachment: scroll; background-clip: border-box; background-color: unset; background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; box-shadow: none; display: block; font-weight: bold; flex-direction: unset; float: unset; height: auto; justify-content: unset; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; overflow-x: unset; overflow-y: unset; position: relative; text-align: left; text-indent: 0em; text-shadow: none; transform: none; width: auto; -webkit-box-reflect: unset;'); if(level===4) content.setAttribute('style','font-size: 18px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===5) content.setAttribute('style','font-size: 16px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); if(level===6) content.setAttribute('style','font-size: 14px; color: rgb(0, 0, 0); line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: bold; display: block;'); content.textContent=txt; node.appendChild(pre); node.appendChild(content); node.appendChild(suf); }
+            for(let i=1;i<=6;i++){ container.querySelectorAll('h'+i).forEach(h=>wrapH(h,i)) }
+            container.querySelectorAll('p').forEach(p=>p.setAttribute('data-tool','mdnice编辑器'));
+            container.querySelectorAll('p').forEach(p=>p.setAttribute('style','color: rgb(58, 58, 58); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; text-indent: 0em; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 8px; padding-bottom: 8px; padding-left: 0px; padding-right: 0px;'));
+            container.querySelectorAll('strong').forEach(s=>s.setAttribute('style','color: rgb(0, 0, 0); font-weight: bold; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;'));
+            container.querySelectorAll('em').forEach(e=>e.setAttribute('style','color: rgb(0, 0, 0); font-style: italic; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px;'));
+            container.querySelectorAll('a').forEach(a=>a.setAttribute('style','color: rgb(221, 165, 45); font-weight: bold; border-top-style: none; border-bottom-style: solid; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-right-width: 1px; border-top-color: rgb(30, 107, 184); border-bottom-color: rgb(221, 165, 45); border-left-color: rgb(30, 107, 184); border-right-color: rgb(30, 107, 184); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; margin-top: 0px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; text-decoration-line: none; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; overflow-wrap: break-word;'));
+            container.querySelectorAll('hr').forEach(hr=>hr.setAttribute('data-tool','mdnice编辑器'));
+            container.querySelectorAll('hr').forEach(hr=>hr.setAttribute('style','margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; border-top-style: solid; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 1px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgb(249, 191, 69); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; background-attachment: scroll; background-clip: border-box; background-color: rgba(0, 0, 0, 0); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: 1px;'));
+            container.querySelectorAll('pre').forEach(pre=>{ const code=pre.querySelector('code'); const p=doc.createElement('pre'); p.className='custom'; p.setAttribute('data-tool','mdnice编辑器'); p.setAttribute('style','border-radius: 5px; box-shadow: rgba(0, 0, 0, 0.55) 0px 2px 10px; text-align: left; margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px;'); const top=doc.createElement('span'); top.setAttribute('style','display: block; background: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); height: 30px; width: 100%; background-size: 40px; background-repeat: no-repeat; background-color: #282c34; margin-bottom: -7px; border-radius: 5px; background-position: 10px 10px;'); const newCode=doc.createElement('code'); newCode.className='hljs'; newCode.setAttribute('style','overflow-x: auto; padding: 16px; color: #abb2bf; padding-top: 15px; background: #282c34; border-radius: 5px; display: -webkit-box; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px;'); const raw = code ? code.textContent : (pre.textContent||''); newCode.innerHTML = highlightCodeForCopy(raw); p.appendChild(top); p.appendChild(newCode); pre.replaceWith(p); });
+            container.querySelectorAll('img').forEach(img=>{ img.setAttribute('style','display: block; margin-top: 0px; margin-right: auto; margin-bottom: 0px; margin-left: auto; max-width: 100%; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; object-fit: fill; box-shadow: rgba(0, 0, 0, 0) 0px 0px 0px 0px;'); const fig=doc.createElement('figure'); fig.setAttribute('data-tool','mdnice编辑器'); fig.setAttribute('style','margin-top: 10px; margin-bottom: 10px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px; display: flex; flex-direction: column; justify-content: center; align-items: center;'); const capText=img.getAttribute('alt')||''; const cap=doc.createElement('figcaption'); cap.textContent=capText; cap.setAttribute('style','color: rgb(221, 165, 45); font-size: 14px; line-height: 1.5em; letter-spacing: 0em; text-align: center; font-weight: normal; margin-top: 5px; margin-bottom: 0px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 0px; padding-right: 0px;'); img.parentElement?img.parentElement.replaceChild(fig,img):null; fig.appendChild(img); if(capText) fig.appendChild(cap); });
+            container.querySelectorAll('code').forEach(c=>{ if(c.parentElement&&c.parentElement.tagName.toLowerCase()==='pre') return; c.setAttribute('style','color: rgb(155, 110, 35); font-size: 14px; line-height: 1.8em; letter-spacing: 0em; background-attachment: scroll; background-clip: border-box; background-color: rgb(255, 245, 227); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; margin-top: 0px; margin-bottom: 0px; margin-left: 2px; margin-right: 2px; padding-top: 2px; padding-bottom: 2px; padding-left: 4px; padding-right: 4px; border-top-style: none; border-bottom-style: none; border-left-style: none; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgb(0, 0, 0); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgba(0, 0, 0, 0.4); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-bottom-left-radius: 4px; overflow-wrap: break-word; font-family: \"Operator Mono\", Consolas, Monaco, Menlo, monospace; word-break: break-all;'); });
+            container.querySelectorAll('blockquote').forEach(bq=>{ bq.className='custom-blockquote multiquote-1'; bq.setAttribute('data-tool','mdnice编辑器'); bq.setAttribute('style','margin-top: 20px; margin-bottom: 20px; margin-left: 0px; margin-right: 0px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 10px; border-top-style: none; border-bottom-style: none; border-left-style: solid; border-right-style: none; border-top-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-right-width: 3px; border-top-color: rgba(0, 0, 0, 0.4); border-bottom-color: rgba(0, 0, 0, 0.4); border-left-color: rgb(255, 177, 27); border-right-color: rgba(0, 0, 0, 0.4); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; background-attachment: scroll; background-clip: border-box; background-color: rgb(255, 245, 227); background-image: none; background-origin: padding-box; background-position-x: 0%; background-position-y: 0%; background-repeat: no-repeat; background-size: auto; width: auto; height: auto; box-shadow: rgba(0, 0, 0, 0) 0px 0px 0px 0px; display: block; overflow-x: auto; overflow-y: auto;'); const span=doc.createElement('span'); span.setAttribute('style','display: none; color: rgb(0, 0, 0); font-size: 16px; line-height: 1.5em; letter-spacing: 0em; text-align: left; font-weight: normal;'); bq.insertBefore(span,bq.firstChild); bq.querySelectorAll('p').forEach(p=>p.setAttribute('style','text-indent: 0em; padding-top: 8px; padding-bottom: 8px; padding-left: 0px; padding-right: 0px; color: rgb(58, 58, 58); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px;')); });
+            container.querySelectorAll('ul').forEach(list=>{ list.setAttribute('data-tool','mdnice编辑器'); list.setAttribute('style','list-style-type: disc; margin-top: 8px; margin-bottom: 8px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 25px; padding-right: 0px; color: rgb(0, 0, 0);');
+                Array.from(list.querySelectorAll('li')).forEach(li=>{ const pure = (li.textContent||'').replace(/\s+/g,'').trim(); if(!pure){ li.remove(); } });
+                list.querySelectorAll('li').forEach(li=>{ const s=doc.createElement('section'); s.setAttribute('style','margin-top: 5px; margin-bottom: 5px; color: rgb(58, 58, 58); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal;'); s.innerHTML=li.innerHTML; li.innerHTML=''; li.appendChild(s); }); });
+            container.querySelectorAll('ol').forEach(list=>{ list.setAttribute('data-tool','mdnice编辑器'); list.setAttribute('style','list-style-type: decimal; margin-top: 8px; margin-bottom: 8px; margin-left: 0px; margin-right: 0px; padding-top: 0px; padding-bottom: 0px; padding-left: 25px; padding-right: 0px; color: rgb(0, 0, 0);'); list.querySelectorAll('li').forEach(li=>{ const s=doc.createElement('section'); s.setAttribute('style','margin-top: 5px; margin-bottom: 5px; color: rgb(58, 58, 58); font-size: 16px; line-height: 1.8em; letter-spacing: 0em; text-align: left; font-weight: normal;'); s.innerHTML=li.innerHTML; li.innerHTML=''; li.appendChild(s); }); });
+            // 只添加非空白的节点，避免多余空白
+            Array.from(container.childNodes).forEach(n=>{
+                if(n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim())){
+                    section.appendChild(n);
+                }
+            }); 
+            
+            // 最终清理：移除所有空白文本节点
+            function removeEmptyTextNodes(node) {
+                const toRemove = [];
+                for (let i = 0; i < node.childNodes.length; i++) {
+                    const child = node.childNodes[i];
+                    if (child.nodeType === 3 && !child.textContent.trim()) {
+                        toRemove.push(child);
+                    } else if (child.nodeType === 1) {
+                        removeEmptyTextNodes(child);
+                    }
+                }
+                toRemove.forEach(node => node.parentNode.removeChild(node));
+            }
+            removeEmptyTextNodes(section);
+            
+            return section.outerHTML; }catch(e){ return '' } }
+
+        function buildCopyDocument(){ const md=document.getElementById('editor').value; const innerHtml=mdToHtml(md); const html=buildCopyHtml(activeTheme, innerHtml); return html }
+
+        function copyRich(){ const html=buildCopyDocument(); if(!html){ showToast('内容为空'); return } try{ const canAsync = !!(navigator.clipboard && window.isSecureContext && typeof ClipboardItem !== 'undefined'); if(canAsync){ const blob=new Blob([html],{type:'text/html'}); const item=new ClipboardItem({'text/html':blob}); navigator.clipboard.write([item]).then(()=>showToast('已复制（富文本）')).catch(()=>fallbackCopy(html)); } else { fallbackCopy(html) } }catch(e){ fallbackCopy(html) } }
+        function fallbackCopy(html){ const div=document.createElement('div'); div.innerHTML=html; div.style.position='fixed'; div.style.left='-9999px'; document.body.appendChild(div); const range=document.createRange(); range.selectNodeContents(div); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(range); try{ document.execCommand('copy'); showToast('已复制'); }catch(e){ showToast('复制失败，请允许剪贴板权限或按Shift复制Markdown'); } document.body.removeChild(div); sel.removeAllRanges(); }
+
+        // Shift 复制为原 Markdown
+        function copyHandler(ev){ if(ev.shiftKey){ showToast('正在复制（Markdown）...'); const ta=document.createElement('textarea'); ta.value=document.getElementById('editor').value; ta.style.position='fixed'; ta.style.left='-9999px'; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); showToast('已复制（Markdown）') }catch(e){ showToast('复制失败') } document.body.removeChild(ta); } else { showToast('正在复制（富文本）...'); copyRich() } }
+
+        // 七牛：配置与图片粘贴上传（保留）
+        function normalizeDomain(d){ if(!d) return ''; let x=d.trim(); if(!/^https?:\/\//i.test(x)) x='https://'+x; return x.replace(/\/+$/g,'') }
+        function saveQiniu(){ qiniuConfig.accessKey=document.getElementById('qiniuAccessKey').value.trim(); qiniuConfig.secretKey=document.getElementById('qiniuSecretKey').value.trim(); qiniuConfig.bucket=document.getElementById('qiniuBucket').value.trim(); qiniuConfig.domain=normalizeDomain(document.getElementById('qiniuDomain').value.trim()); qiniuConfig.region=document.getElementById('qiniuRegion').value; localStorage.setItem('qiniuConfig',JSON.stringify(qiniuConfig)); showToast('已保存'); hideQiniu() }
+        function loadQiniu(){ try{ const s=localStorage.getItem('qiniuConfig'); if(s){ const o=JSON.parse(s); qiniuConfig=Object.assign({region:'auto'},o); qiniuConfig.domain=normalizeDomain(qiniuConfig.domain||'') } }catch(_){} }
+        function showQiniu(){ document.getElementById('qiniuModal').style.display='flex'; document.getElementById('qiniuAccessKey').value=qiniuConfig.accessKey||''; document.getElementById('qiniuSecretKey').value=qiniuConfig.secretKey||''; document.getElementById('qiniuBucket').value=qiniuConfig.bucket||''; document.getElementById('qiniuDomain').value=qiniuConfig.domain||''; document.getElementById('qiniuRegion').value=qiniuConfig.region||'auto'; }
+        function hideQiniu(){ document.getElementById('qiniuModal').style.display='none' }
+
+        function urlsafeBase64Encode(str){ return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_') }
+        function arrayBufferToBase64(buf){ let bin=''; const bytes=new Uint8Array(buf); for(let i=0;i<bytes.byteLength;i++){ bin+=String.fromCharCode(bytes[i]) } return btoa(bin) }
+        async function hmacSHA1Base64(message, secret){ try{ if(window.crypto && window.crypto.subtle){ const enc=new TextEncoder(); const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:{name:'SHA-1'}},false,['sign']); const sig=await crypto.subtle.sign('HMAC',key,enc.encode(message)); return arrayBufferToBase64(sig) } }catch(_){} if(window.CryptoJS){ const hash=CryptoJS.HmacSHA1(message, secret); return CryptoJS.enc.Base64.stringify(hash) } throw new Error('当前环境不支持 HMAC-SHA1') }
+        async function generateUploadTokenLocal(conf, key){ const deadline=Math.floor(Date.now()/1000)+3600; const putPolicy={ scope:conf.bucket+':'+key, deadline, returnBody:'{"key":"$(key)","hash":"$(etag)"}' }; const encoded=urlsafeBase64Encode(JSON.stringify(putPolicy)); const sign=await hmacSHA1Base64(encoded, conf.secretKey); const encSign=sign.replace(/\+/g,'-').replace(/\//g,'_'); return conf.accessKey+':'+encSign+':'+encoded }
+        async function getUploadToken(key){ try{ const r=await fetch('/api/qiniu/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileName:key,key,bucket:qiniuConfig.bucket})}); if(r.ok){ const d=await r.json(); if(d&&d.token) return d.token } }catch(_){} if(!qiniuConfig.accessKey || !qiniuConfig.secretKey) return null; return await generateUploadTokenLocal(qiniuConfig,key) }
+        function mapRegion(code){ if(code==='auto') return null; const m={ z0:qiniu.region.z0, z1:qiniu.region.z1, z2:qiniu.region.z2, na0:qiniu.region.na0, as0:qiniu.region.as0 }; return m[code]||null }
+        function makeKey(name){ const safe=(name||'image').replace(/[^\w.\-()]/g,'_').replace(/_+/g,'_').toLowerCase(); return Date.now()+'-'+safe }
+        async function uploadImage(file){ if(!qiniuConfig.bucket||!qiniuConfig.domain){ showToast('请先配置七牛'); showQiniu(); return } try{ showToast('上传中...'); const key=makeKey(file.name); const token=await getUploadToken(key); if(!token){ showToast('获取Token失败'); return } await new Promise((resolve,reject)=>{ const putExtra={ fname:file.name }; const conf={ useCdnDomain:true, region:mapRegion(qiniuConfig.region) }; const observable=qiniu.upload(file,key,token,putExtra,conf); observable.subscribe({ next(res){}, error(err){ reject(err) }, complete(res){ const url=qiniuConfig.domain+'/'+(res&&res.key?res.key:key); insertImageMarkdown(url); resolve(res) } }); }); showToast('上传成功'); }catch(e){ showToast('上传失败') } }
+        function insertImageMarkdown(url){ const ed=document.getElementById('editor'); const pos=ed.selectionStart||ed.value.length; const before=ed.value.slice(0,pos); const after=ed.value.slice(pos); const md=`![](${url})\n`; ed.value=before+md+after; ed.focus(); ed.setSelectionRange(pos+md.length,pos+md.length); render() }
+        function onPaste(ev){ const items=ev.clipboardData && ev.clipboardData.items; const files=ev.clipboardData && ev.clipboardData.files; let file=null; if(items&&items.length){ for(let i=0;i<items.length;i++){ if(items[i].type && items[i].type.indexOf('image')!==-1){ file=items[i].getAsFile(); break } } } if(!file && files && files.length){ for(let i=0;i<files.length;i++){ if(files[i].type.indexOf('image')!==-1){ file=files[i]; break } } } if(file){ ev.preventDefault(); uploadImage(file) } }
+
+        // 事件
+        document.getElementById('editor').addEventListener('input', render);
+        document.getElementById('editor').addEventListener('paste', onPaste);
+        document.getElementById('btnCopy').addEventListener('click', (e)=>copyHandler(e));
+        document.getElementById('btnQiniu').addEventListener('click', showQiniu);
+        document.getElementById('qiniuCancel').addEventListener('click', hideQiniu);
+        document.getElementById('qiniuSave').addEventListener('click', saveQiniu);
+        document.getElementById('t1').addEventListener('click',()=>{ activeTheme='t1'; updateThemeButtons(); render(); });
+        document.getElementById('t2').addEventListener('click',()=>{ activeTheme='t2'; updateThemeButtons(); render(); });
+        document.getElementById('t3').addEventListener('click',()=>{ activeTheme='t3'; updateThemeButtons(); render(); });
+
+        function updateThemeButtons(){ document.querySelectorAll('.theme-btn').forEach(b=>b.classList.remove('active')); document.getElementById(activeTheme).classList.add('active'); }
+
+        // 初始化
+        loadQiniu();
+        document.getElementById('editor').value = demoMd;
+            updateThemeButtons();
+        render();
+        showToast('已加载精简版编辑器');
+    </script>
+</body>
+</html>
+
+
